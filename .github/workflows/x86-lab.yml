@@ -1,0 +1,37 @@
+name: x86 isolated acceptance
+on:
+  push:
+    branches: [lab/x86-acceptance]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'soimy/Actions-LEDE'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - name: Verify candidate and fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/lab/download.sh
+      - name: Install runner dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf pppoe ppp dnsmasq-base busybox iperf3 miniupnpc \
+            microsocks smbclient python3-venv iproute2 ethtool > /tmp/deps.log
+          python3 -m venv /tmp/browser
+          /tmp/browser/bin/pip -q install playwright
+          command -v google-chrome
+          ls -l /dev/kvm /dev/net/tun
+          sudo modprobe ppp_generic
+          sudo modprobe ppp_async
+          sudo modprobe bonding
+      - name: Exercise disposable disks without uplinks
+        run: |
+          sudo env -i HOME=/tmp/isolated PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            unshare --net --mount --uts --pid --fork --mount-proc --kill-child bash scripts/lab/test.sh
