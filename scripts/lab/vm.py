@@ -61,6 +61,10 @@ def digest(path):
 
 def run(name, cmd, limit=30):
     assert name in ('a', 'b')
+    if '__MIGRATE__' in cmd:
+        migration = Path(__file__).resolve().parents[2] / 'vm/isolated/migrate.sh'
+        cmd = cmd.replace('__MIGRATE__', migration.read_text())
+    cmd = cmd.replace('__RUN__', Path(__file__).with_name('candidate').read_text().split()[0])
     src = Path(name + '.gz')
     if '__SHA__' in cmd:
         cmd = cmd.replace('__SHA__', digest(src)).replace('__SIZE__', str(src.stat().st_size))
