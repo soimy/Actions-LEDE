@@ -149,23 +149,9 @@ ip -n b -4 addr flush dev lag
 cp /tmp/fixture.pass /www/bootstrap
 qemu-img create -f qcow2 -F raw -b "$PWD/a.raw" a-clean.qcow2 2G
 qemu-img create -f qcow2 -F raw -b "$PWD/b.raw" b-clean.qcow2 1060M
-start clean upgrade
+start clean
 geometry
 safety
-both <<'END'
-set -eu
-test "$(cat /sys/block/vda/ro)" = 1
-head -c __SIZE__ /dev/vda >/tmp/signed.img.gz
-echo '__SHA__  /tmp/signed.img.gz' | sha256sum -c -
-mkdir /tmp/keys
-for key in /etc/opkg/keys/*; do
- if [ "$(sha256sum "$key" | cut -d' ' -f1)" = __KEYSHA__ ]; then cp "$key" /tmp/keys/; fi
-done
-test -n "$(ls /tmp/keys)"
-fwtool -q -s /tmp/sig /tmp/signed.img.gz
-fwtool -q -T -s /dev/null /tmp/signed.img.gz | ucert -V -m - -c /tmp/sig -P /tmp/keys
-echo "firmware signature valid"
-END
 provision
 login spare
 cycle reboot

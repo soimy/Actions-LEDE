@@ -23,7 +23,7 @@ jobs:
           sudo apt-get -qq update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
             qemu-system-x86 qemu-utils ovmf pppoe ppp dnsmasq-base busybox-static iperf3 miniupnpc \
-            microsocks smbclient python3-venv iproute2 ethtool > /tmp/deps.log
+            microsocks smbclient python3-venv libjson-c-dev iproute2 ethtool > /tmp/deps.log
           python3 -m venv /tmp/browser
           /tmp/browser/bin/pip -q install playwright
           command -v google-chrome
@@ -31,6 +31,8 @@ jobs:
           sudo modprobe ppp_generic
           sudo modprobe ppp_async
           sudo modprobe bonding
+      - name: Verify firmware and package signatures offline with pinned host tools
+        run: bash scripts/lab/signature.sh
       - name: Exercise disposable disks without uplinks
         run: |
           sudo env -i HOME=/tmp/isolated PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
