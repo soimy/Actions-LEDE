@@ -9,7 +9,8 @@
 - 只用本次构建的私有离线镜像源。解包 `packages.tar` 后用 `usign -V -m packages/Packages -p key-build.pub` 验证索引。先比对设备内置公钥、内核版本与 kmod 的完整 kernel 依赖。将同版 packages 目录只读挂到实验机的 `/mnt/packages`，在临时 opkg 配置内保留签名验证，增加 `src/gz candidate file:///mnt/packages`。不要将官方或其他构建的 kmod 混入。需要未编译的模块时重新构建整套镜像和包。
 - `distfeeds.conf` 为空，iStore 另装 `compatfeeds.conf`。离线验收时临时屏蔽该兼容源，核实签名检查明确通过且索引已载入。损坏签名的反例中，opkg 可能返回 0，同时报告 `Signature check failed` 并丢弃索引，不能只看退出码。
 - BIOS 使用 `*-squashfs-combined.img.gz`，UEFI 使用 `*-squashfs-combined-efi.img.gz`。以当前客体的 `/sys/firmware/efi` 确定启动方式，记录总线、启动顺序和扇区数。启动分区 64 MiB，根分区 896 MiB。盘太小时仅离线扩展验证副本。磁盘尾部的未分配空间不计入 overlay。
-- EFI 候选按 **1060 MiB、2170880 个 512 字节扇区** 生成。[UEFI 规范](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html) 要求备份 GPT 头位于设备最后一个逻辑块。[构建检查](../../scripts/x86/check_gpt.py) 验证主备头、分区表 CRC 和 EFI 系统分区类型。其他容量必须重新适配和验证，切勿将该镜像当作任意容量的通用盘直接写入。
+- EFI 候选应解压为 **1,111,490,560 字节**（1060 MiB，2,170,880 个 512 字节逻辑扇区）。[UEFI 规范](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html) 要求备份 GPT 头位于设备最后一个逻辑块，此处为 LBA 2,170,879。[检查脚本](../../scripts/x86/check_gpt.py) 在分离 fwtool 签名后核对解压流末尾、主备头、分区表 CRC 和 EFI 系统分区类型。
+- 在隔离副本导入前核对原始镜像长度和分区表。导入后、升级并重启后都要重新确认客体实际系统盘、逻辑扇区大小和容量。对照 `/sys/class/block/<盘名>/queue/logical_block_size` 与 `/sys/class/block/<盘名>/size`（后者单位固定为 512 字节），关停副本后独立读回主备 GPT，不能靠管理界面四舍五入的容量。尺寸不匹配时只换新的实验盘或重做对应镜像，禁止缩减原盘或强制刷写。
 
 ## 独立恢复条件
 

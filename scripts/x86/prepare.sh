@@ -6,6 +6,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 
 # Prefer packages' stable sing-box and the maintained procd Tailscale package.
 rm -rf feeds/smpackage/{sing-box,tailscale}
+# The integrated theme ships its own config package under compat/.
+rm -rf feeds/smpackage/luci-app-argon-config feeds/luci/applications/luci-app-argon-config
 ts=feeds/packages/net/tailscale
 sed -i -e 's/^PKG_VERSION:=1\.106\.5$/PKG_VERSION:=1.106.6/' \
     -e 's/^PKG_HASH:=.*/PKG_HASH:=cf9175a76c7167d0bd11d95b084cd896925ed04c48536df7031004345362e18d/' "$ts/Makefile"
@@ -19,6 +21,7 @@ fi
 # packages.sh rebuilds the feeds index after removing conflicting recipes.
 "$repo/scripts/packages.sh"
 ./scripts/feeds install -a
+test package/feeds/smpackage/luci-app-argon-config -ef feeds/smpackage/luci-theme-argon/compat/luci-app-argon-config
 mkdir -p files
 cp -a "$repo/files/." files/
 # A private checkout can otherwise make / inaccessible to the ubus user.
@@ -57,9 +60,10 @@ make defconfig
 for setting in 'BINUTILS_VERSION="2.43.1"' 'VERSION_REPO=""' GRUB_IMAGES=y GRUB_EFI_IMAGES=y \
     TARGET_KERNEL_PARTSIZE=64 TARGET_ROOTFS_PARTSIZE=896 TARGET_ROOTFS_SQUASHFS=y \
     SIGNED_PACKAGES=y SIGNATURE_CHECK=y JSON_OVERVIEW_IMAGE_INFO=y PACKAGE_opkg=y \
+    PACKAGE_iperf3=m PACKAGE_libiperf3=m PACKAGE_kmod-dummy=m \
     PACKAGE_luci-app-passwall_Nftables_Transparent_Proxy=y; do
     grep -Fx "CONFIG_$setting" .config || { echo "Missing $setting" >&2; exit 1; }
 done
-if grep -E '^CONFIG_(USE_APK|PER_FEED_REPO|PACKAGE_luci-theme-design|PACKAGE_luci-app-passwall_Iptables_Transparent_Proxy)=y' .config; then
+if grep -E '^CONFIG_(USE_APK|PER_FEED_REPO|PACKAGE_luci-theme-design|PACKAGE_(luci-app-)?vlmcsd|PACKAGE_luci-app-passwall_Iptables_Transparent_Proxy)=y' .config; then
     exit 1
 fi

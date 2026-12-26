@@ -1,4 +1,4 @@
-"""Validate both GPT copies on the intended 1060 MiB virtual disk."""
+"""Validate a 1060 MiB GPT image from stdin after removing its fwtool trailer."""
 import gzip
 import struct
 import sys
@@ -17,7 +17,7 @@ def header(buf, current, alternate, entries_lba, entries):
     assert struct.unpack_from("<QIII", buf, 72) == (entries_lba, 128, 128, zlib.crc32(entries))
 
 
-with gzip.open(sys.argv[1]) as image:
+with gzip.GzipFile(fileobj=sys.stdin.buffer, mode="rb") as image:
     image.seek(512)
     primary = image.read(512)
     table = image.read(32 * 512)
@@ -26,5 +26,6 @@ with gzip.open(sys.argv[1]) as image:
     image.seek((last - 32) * 512)
     assert image.read(len(table)) == table
     backup = image.read(512)
+    assert len(backup) == 512 and image.read(1) == b"", "Expected exactly 1060 MiB"
     header(backup, last, 1, last - 32, table)
     assert primary[40:72] == backup[40:72]
