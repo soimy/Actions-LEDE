@@ -2,7 +2,7 @@
 
 基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) 的多平台定制固件仓库，使用 GitHub Actions 编译并发布 LEDE 固件。
 
-当前文档以 `ff603bd` 为准。x86/UTM 只是验证环境，本仓库同时面向 Rockchip、MediaTek Filogic、Allwinner 等硬件平台。
+x86/64 提供 BIOS 与 UEFI 两种镜像。[隔离测试与回滚说明](vm/isolated/README.md) 记录了镜像选择、同版补包、验证方法及限制。
 
 ## 精简策略
 
@@ -22,7 +22,7 @@
 | 应用商店 | `luci-app-store`、`taskd`、`luci-lib-taskd`、`luci-lib-xterm` | iStore 核心内置，方便首次启动后继续扩展 |
 | DNS | 系统 `dnsmasq`、`luci-app-smartdns` | dnsmasq 负责基础 DHCP/DNS，SmartDNS 提供增强解析 |
 | 代理 | `luci-app-passwall` | 代理组只保留 PassWall；当前启用 NaiveProxy、Sing-box、Xray、Hysteria |
-| VPN | `luci-app-zerotier` | 保留 ZeroTier 作为基础组网和救援通道 |
+| VPN | `luci-app-zerotier` | x86 另带 Tailscale，两个服务默认均不入网 |
 | 存储 | exFAT、Samba4、NFS | 包括 `kmod-fs-exfat`、`exfat-fsck`、`exfat-mkfs`、`luci-app-samba4`、`luci-app-nfs`；不启用 RAID |
 | 专用功能 | Lucky、UPnP | 保留 `luci-app-lucky` 和 `luci-app-upnp`；Lucky 服务文件由构建脚本补齐 |
 | 常用管理 | Argon、ttyd、文件传输、DDNS、访问控制、自动重启、WOL 等 | 具体内容随平台配置略有不同 |
@@ -39,7 +39,7 @@ PassWall 只保留这一套代理管理界面；OpenClash、SSR-Plus 不编译�
 | --- | --- | --- |
 | 云盘 | Alist、阿里云盘 WebDAV | 体积和运行时依赖较大，按需安装；云盘需求没有删除 |
 | 流量统计 | `luci-app-nlbwmon` | 统计功能只保留一个，选择轻量的 nlbwmon |
-| VPN | Tailscale | 需要时与 ZeroTier 组合或替换使用，不占用默认固件空间 |
+| VPN | Tailscale | 仅其他平台按需选装，x86 使用随固件编译的版本 |
 | 消息推送 | `luci-app-pushbot`（全能推送） | 使用场景因人而异，适合按需安装 |
 | KMS | `luci-app-vlmcsd` | 低频使用，不作为基础服务启动 |
 | 网络工具 | `luci-app-udpxy` | 特定组播/代理场景使用，不并入 PassWall 基础栈 |
@@ -70,20 +70,18 @@ PassWall 只保留这一套代理管理界面；OpenClash、SSR-Plus 不编译�
 | [`build-mtkfilogic.yml`](.github/workflows/build-mtkfilogic.yml) | MediaTek Filogic，`configs/filogic.txt` + `configs/packages-L.txt` | 手动 |
 | [`build-allwinner.yml`](.github/workflows/build-allwinner.yml) | Allwinner Cortex-A53，`configs/allwinner.txt` + `configs/packages-L.txt` | 手动 |
 
-所有构建当前运行在 `ubuntu-24.04`，使用 `coolsnowwolf/lede` 的 `master` 分支。各平台的配置文件不同，修改软件包时不要只检查 x86 配置。
+构建环境为 Ubuntu 24.04。x86 使用 [LEDE 固定提交](configs/x86.revision) 与 [feeds 锁定清单](configs/x86.feeds)，其他平台沿用各自的工作流。
 
 ## 发布节奏
 
-- **x86/64**：每月自动发布一次，cron 为 `0 20 1 * *`（UTC），即每月 1 日 20:00 UTC、北京时间每月 2 日 04:00；同时支持手动触发和 `repository_dispatch`。
-- **Rockchip、R1 Plus/LTS、MediaTek Filogic、Allwinner**：没有固定定时任务，需要手动触发对应工作流。
-- **发布条件**：构建成功后自动上传 GitHub Release，标签格式为日期加平台名称，例如 `2026.08.04_X86-64`。
-- **清理策略**：成功发布后按整个仓库的 Release 列表保留最近 15 个；旧的工作流运行记录会定期清理，仅保留短期排错所需记录。
+- x86 手动和 `repository_dispatch` 仅保留 Actions artifact。只有本仓库 main 定时任务可发布新版本，每月 1 日 20:00 UTC 运行。x86 不自动覆盖或清理 Release。
+- Rockchip、R1 Plus/LTS、MediaTek Filogic、Allwinner 仍使用各自的手动发布流程。其他工作流可能清理旧资源，请独立归档获准使用的版本。
 
 发布页面：[GitHub Releases](https://github.com/soimy/Actions-LEDE/releases)；构建状态：[GitHub Actions](https://github.com/soimy/Actions-LEDE/actions)。
 
 ## 构建流程
 
-第三方 feed 必须在更新前注入，冲突清理必须在安装前完成：
+x86 在空构建目录运行 [prepare.sh](scripts/x86/prepare.sh)，编译完成后由 [collect.sh](scripts/x86/collect.sh) 检查内核、签名索引、关键包和镜像。其余平台的通用步骤如下。
 
 1. 克隆 LEDE 源码。
 2. [`scripts/feeds-extra.sh`](scripts/feeds-extra.sh) 加入 `smpackage` 和 `istore` feed。
@@ -94,20 +92,18 @@ PassWall 只保留这一套代理管理界面；OpenClash、SSR-Plus 不编译�
 
 删除 feed 目录后必须执行 `./scripts/feeds update -i`，否则旧索引可能导致代理依赖包找不到或安装到错误来源。
 
-## macOS M4 本地编译与 UTM 验证
+## x86 虚拟机
 
-macOS 原生环境不是当前 CI 的编译环境。Mac mini M4 可以通过 UTM、Docker 或 Linux 虚拟机提供 Linux 构建环境，但 GitHub Actions 的 Ubuntu 24.04 是最接近发布环境的复现方式。
-
-仓库中的 [`vm/README.md`](vm/README.md) 用于启动和验证 x86/64 Release 固件，不是 macOS 原生编译器。当前通用构建脚本实际将默认 LAN 地址改为 `192.168.0.1`；旧 Release 文案中的 `192.168.8.1` 不能作为地址依据，不同 target 请以刷入后的串口或 `ip addr` 输出为准。
+默认 LAN 为 `192.168.0.1`。首次启动请断开外部网络，通过虚拟机控制台执行 `passwd`，核实 WAN/LAN 顺序。隔离验证使用 [独立实验网](vm/isolated/README.md)。原 [VM 工具](vm/README.md) 会创建真实上联，不适用于升级副本。
 
 ## 常用操作
 
 ```bash
 # 手动触发 x86 构建
-gh workflow run build-x86.yml --ref main
+gh workflow run build-x86.yml --ref "$(git branch --show-current)"
 
 # 查看最近运行
-gh run list --workflow build-x86.yml --branch main --limit 5
+gh run list --workflow build-x86.yml --branch "$(git branch --show-current)" --limit 5
 
 # 以 10 分钟间隔监控，并在失败时返回非零状态
 gh run watch <run-id> --compact --interval 600 --exit-status

@@ -1,13 +1,15 @@
 # LEDE x86 本地 VM 验证
 
-在宿主机用 QEMU/KVM 跑本仓库 CI 产出的 x86-64 固件，双网卡拓扑：
+> 此处脚本会接入物理网络。升级副本和候选固件请使用[隔离测试](isolated/README.md)，不要运行此处的部署或联网脚本。
+
+原 QEMU/KVM 工具的双网卡拓扑如下。
 
 | 角色 | 虚拟接口 | 用途 |
 |------|----------|------|
 | LAN (eth0 → br-lan) | `tap-lede-lan` → `br-lede` | 宿主机访问 LuCI `http://192.168.0.1` |
 | WAN (eth1) | `macvtap-lede` → 物理网卡 | 从家庭局域网 DHCP 上联 |
 
-> **LAN 地址**：本仓库 `scripts/init-settings.sh` 将 OpenWrt 默认 `192.168.1.1` 替换为 **`192.168.0.1`**（注释里的 192.168.8.1 与 sed 实际不一致）。可用环境变量 `LAN_LEDE_IP` / `LAN_HOST_IP` 覆盖。
+> **LAN 地址**：本仓库 `scripts/init-settings.sh` 将 OpenWrt 默认 `192.168.1.1` 替换为 **`192.168.0.1`**。可用环境变量 `LAN_LEDE_IP` / `LAN_HOST_IP` 覆盖。
 
 ## 依赖
 
