@@ -83,4 +83,10 @@ for n in a b; do
   stat -c '%n %s' "$n.raw"
 done
 test "$(stat -c %s b.raw)" = 1111490560
-gzip -1nc b.raw | python3 -I "$GITHUB_WORKSPACE/scripts/x86/check_gpt.py"
+check="$GITHUB_WORKSPACE/scripts/x86/check_gpt.py"
+gzip -1nc b.raw >efi.gz
+python3 -I "$check" <efi.gz
+printf x | gzip -nc >>efi.gz
+if python3 -I "$check" <efi.gz 2>invalid.log; then exit 1; fi
+grep -F 'AssertionError: Expected exactly 1060 MiB' invalid.log
+echo "extra byte rejected"

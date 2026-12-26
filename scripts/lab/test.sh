@@ -396,8 +396,37 @@ if [ "__RUN__" != 51899627694 ]; then
 fi
 END
 
+# A netifd reload can restart dnsmasq asynchronously. Measure convergence
+# before starting the steady-state tests. Never retry a failed traffic sample.
+ready() {
+  local start=$SECONDS ns gw consecutive=0 misses=0
+  while (( SECONDS - start < 45 )); do
+    for ns in a b; do
+      gw=10.61.10.1
+      [[ $ns == a ]] || gw=10.62.20.1
+      if ! ip netns exec "$ns" timeout 4 busybox nslookup "ready-$RANDOM.lab.example" "$gw" 2>/dev/null | grep -F 'Address: 198.18.1.1' >/dev/null; then
+        echo "$ns DNS unavailable +$((SECONDS - start))s"
+        consecutive=-1
+        misses=$((misses + 1))
+        break
+      fi
+    done
+    if (( consecutive >= 6 )); then
+      echo "DNS stable +$((SECONDS - start))s, misses=$misses"
+      return 0
+    fi
+    sleep 2
+    consecutive=$((consecutive + 1))
+  done
+  both <<'END'
+pidof dnsmasq
+netstat -nlup | grep ':53 '
+ip -color=never -4 route
+END
+  return 1
+}
 both <"$fixtures/forward.sh"
-sleep 4
+ready
 both <<'END'
 set -eu
 sha256sum /tmp/resolv.conf.d/resolv.conf.auto >/etc/lab.dns
@@ -595,6 +624,7 @@ apps() {
     tail -n "+$((from + 1))" /tmp/proxy.log | grep -F "$host:" | grep -F 'connected to 198.18.1.1:80' >/dev/null
   done
 }
+ready
 apps
 both <<'END'
 set -eu
