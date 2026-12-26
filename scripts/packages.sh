@@ -200,6 +200,8 @@ PROXY_PKGS=(
   shadowsocks-rust shadowsocksr-libev hysteria tuic-client geoview
 )
 for pkg in "${PROXY_PKGS[@]}"; do
+  # x86 removes the prerelease recipe before indexing the feeds.
+  [[ "$pkg" != sing-box || -d feeds/smpackage/sing-box ]] || continue
   rm -rf "feeds/packages/net/${pkg}" \
          "package/feeds/packages/${pkg}" 2>/dev/null || true
 done

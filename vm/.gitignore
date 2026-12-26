@@ -10,3 +10,8 @@
 !run.sh
 !deploy.sh
 !stop.sh
+!isolated/
+!isolated/migrate.sh
+!isolated/forward.sh
+!isolated/check.sh
+!isolated/login.py

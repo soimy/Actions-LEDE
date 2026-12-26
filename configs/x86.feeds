@@ -1,0 +1,8 @@
+src-git smpackage https://github.com/kenzok8/small-package.git^e06d2809ce785482f43abe61daf4a482676a4109
+src-git packages https://github.com/coolsnowwolf/packages.git^3db398fd54bf8941d6bdaa25cbcf9dd7fe5217e9
+src-git luci https://github.com/coolsnowwolf/luci.git^35fc994f0e0bc009d5334ca0e1fa0f23ee9235d0
+src-git routing https://github.com/coolsnowwolf/routing.git^2d0f967bd6bd95d4c0d3c330e4713e79d75b4c54
+src-git telephony https://github.com/coolsnowwolf/telephony.git^d3bcb153813b1ff34b3dd0f1bf0dc913984f2921
+src-git helloworld https://github.com/fw876/helloworld.git^796672bb988f618448f1a6c317c8890ee9384ff4
+src-git video https://github.com/coolsnowwolf/video.git^3a27d96d3b65355df0f25d5bd30d9795f477c717
+src-git istore https://github.com/linkease/istore.git^326d21c5a9246f7828db4314349fb2483faf10b0

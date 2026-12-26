@@ -1,8 +1,8 @@
 # Actions-LEDE CI Handoff
 
-本文档记录当前 CI 的真实流程、已经验证过的修复和下一次排错入口。当前仓库为 `soimy/Actions-LEDE`，HEAD 为 `39acddb`。
+> x86 当前流程见 [隔离构建、验证和回滚](vm/isolated/README.md)。下文保留 `39acddb` 时期的排障记录，其中的分支、构建入口、包源、发布策略和版本均属历史。
 
-## 当前结论
+## 历史结论
 
 - CI 源码：`https://github.com/coolsnowwolf/lede` 的 `master`。
 - 所有构建工作流使用 `ubuntu-24.04`。
