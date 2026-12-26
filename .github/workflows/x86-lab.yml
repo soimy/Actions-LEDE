@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get -qq update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
-            qemu-system-x86 qemu-utils ovmf pppoe ppp dnsmasq-base busybox iperf3 miniupnpc \
+            qemu-system-x86 qemu-utils ovmf pppoe ppp dnsmasq-base busybox-static iperf3 miniupnpc \
             microsocks smbclient python3-venv iproute2 ethtool > /tmp/deps.log
           python3 -m venv /tmp/browser
           /tmp/browser/bin/pip -q install playwright
