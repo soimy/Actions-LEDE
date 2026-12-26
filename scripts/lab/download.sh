@@ -20,7 +20,13 @@ unzip -q artifact.zip
 sha256sum -c sha256sums
 cat sha256sums
 test "$(cat lede.revision)" = "$(cat "$GITHUB_WORKSPACE/configs/x86.revision")"
-grep -E '^(iptables|kernel|kmod-bonding|tailscale|zerotier|sing-box|luci-app-passwall|xray-core|dnsmasq-full|luci-app-argon-config|vlmcsd) -' ./*.manifest
+awk 'NR==FNR {pin[$2]=$3; count++; next}
+   length($3) < 7 || !($2 in pin) || index(pin[$2],$3)!=1 {exit 1}
+   {split($3,f,"\\^"); if (length(f[2])<7) exit 1; delete pin[$2]; count--}
+   END {if (count || length(pin)) exit 1}' "$GITHUB_WORKSPACE/configs/x86.feeds" feeds.buildinfo
+echo "feeds verified"
+grep -E '^(luci-app-argon-config|vlmcsd|kernel|kmod-bonding|kmod-tun|kmod-wireguard|kmod-ixgbe|kmod-mlx5-core|tailscale|zerotier|xray-core|sing-box|hysteria|luci-app-passwall|firewall4|proto-bonding|uhttpd|smartdns|dnsmasq-full|miniupnpd-nftables|ppp-mod-pppoe|samba4-server) -' *.manifest
+wc -l *.manifest
 fetch() {
   curl --retry 3 --max-time 180 -fsSL "$1" -o "$2"
   echo "$3  $2" | sha256sum -c -
@@ -34,6 +40,40 @@ chmod 700 headscale
 tar xf packages.tar packages
 sha256sum packages/Packages{,.gz,.sig}
 gzip -dc packages/Packages.gz | cmp - packages/Packages
+
+python3 -I - <<'PY'
+from pathlib import Path
+import hashlib
+import json
+
+def verify(path, expected):
+    with path.open('rb') as data:
+        assert hashlib.file_digest(data, 'sha256').hexdigest() == expected, path
+
+meta = json.loads(Path("profiles.json").read_text())
+files = {im['name']: im['sha256'] for p in meta['profiles'].values() for im in p['images']}
+for path in Path().glob("*.img.gz"):
+    verify(path, files[path.name])
+print("profiles checked", meta["version_number"], meta["version_code"])
+packages = Path('packages')
+index = {}
+for st in (packages / 'Packages').read_text().strip().split('\n\n'):
+    row = dict(l.split(': ', 1) for l in st.splitlines() if ': ' in l and not l.startswith(' '))
+    if not row:
+        continue
+    assert row['Filename'].endswith('.ipk') and Path(row['Filename']).name == row['Filename']
+    verify(packages / row['Filename'], row['SHA256sum'])
+    index[row['Package']] = row
+installed = dict(l.split(' - ', 1) for l in next(Path().glob('*.manifest')).read_text().splitlines())
+for pkg, version in installed.items():
+    if pkg in ('kernel', 'libc') and pkg not in index:
+        assert list(packages.glob(pkg + '_*.ipk')), pkg
+    else:
+        assert index[pkg]['Version'] == version, pkg
+print("verified IPKs", len(index), "installed", len(installed))
+for pkg in sorted(set(index) - set(installed)):
+    print("optional", pkg, index[pkg]['Version'], index[pkg].get('Depends', ''))
+PY
 for n in a b; do
   suffix=""; test "$n" = a || suffix="-efi"
   cp *-squashfs-combined"$suffix".img.gz "$n.gz"

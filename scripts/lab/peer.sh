@@ -44,7 +44,7 @@ EOF
 chmod 755 /etc/ppp/ip-up.d/05-lab
 ip route replace 10.62.20.100/32 via 198.51.100.2
 pppoe-server -I eth1 -L 203.0.113.1 -R 203.0.113.2 -N 1 -O /etc/ppp/lab
-dnsmasq --conf-file=/dev/null --no-hosts --bind-interfaces --listen-address=198.51.100.1 --no-resolv --local=/#/ --address=/#/198.18.1.1 --log-queries --log-facility=/tmp/dns.log
+dnsmasq --conf-file=/dev/null --no-hosts --bind-interfaces --listen-address=198.51.100.1,192.0.2.55 --no-resolv --local=/#/ --address=/#/198.18.1.1 --log-queries --log-facility=/tmp/dns.log
 python3 -m http.server 80 --directory /www >http.log 2>&1 &
 for ns in a spare; do
   ip netns exec "$ns" python3 -m http.server 8081 --directory /www >"http-$ns.log" 2>&1 &

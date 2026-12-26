@@ -102,6 +102,11 @@ test ! -e /www/luci-static/design
 awk -F: '$1=="root" && $2=="!" {locked=1} END {exit !locked}' /etc/shadow
 test -c /dev/net/tun
 opkg list-installed | grep -E '^(tailscale|sing-box|luci-app-passwall|zerotier|kmod-bonding|uhttpd|kernel) -'
+if [ "__RUN__" != 51899627694 ]; then
+ test -z "$(pidof vlmcsd || true)"
+ test ! -x /usr/bin/vlmcsd
+ opkg list-installed luci-app-argon-config | grep -Fx 'luci-app-argon-config - 3.2.3-r20261222'
+fi
 echo disabled-offline-locked
 END
 }
@@ -144,9 +149,23 @@ ip -n b -4 addr flush dev lag
 cp /tmp/fixture.pass /www/bootstrap
 qemu-img create -f qcow2 -F raw -b "$PWD/a.raw" a-clean.qcow2 2G
 qemu-img create -f qcow2 -F raw -b "$PWD/b.raw" b-clean.qcow2 1060M
-start clean
+start clean upgrade
 geometry
 safety
+both <<'END'
+set -eu
+test "$(cat /sys/block/vda/ro)" = 1
+head -c __SIZE__ /dev/vda >/tmp/signed.img.gz
+echo '__SHA__  /tmp/signed.img.gz' | sha256sum -c -
+mkdir /tmp/keys
+for key in /etc/opkg/keys/*; do
+ if [ "$(sha256sum "$key" | cut -d' ' -f1)" = __KEYSHA__ ]; then cp "$key" /tmp/keys/; fi
+done
+test -n "$(ls /tmp/keys)"
+fwtool -q -s /tmp/sig /tmp/signed.img.gz
+fwtool -q -T -s /dev/null /tmp/signed.img.gz | ucert -V -m - -c /tmp/sig -P /tmp/keys
+echo "firmware signature valid"
+END
 provision
 login spare
 cycle reboot
@@ -445,7 +464,7 @@ headscale nodes approve-routes -i 2 -r 10.62.20.100/32 >/tmp/approved-b 2>&1
 sleep 2
 headscale nodes list-routes 2>/dev/null | sed -r 's/\x1B\[[0-9;]*[mK]//g'
 routes() {
-  { echo "expected=$1"; cat <<'END'
+  { echo "expected=$1 stage=$2"; cat <<'END'
 set -eu
 case "$(cat /sys/class/dmi/id/product_name)" in
  IsolatedLab-a) me=10.61.10.100; other=10.62.20.100;;
@@ -469,6 +488,26 @@ tailscale status |grep 'secure-' |head -2
 nft list chain inet fw4 forward_tslab | grep Lab
 nft list chain inet fw4 forward_lan | grep Lab
 nft list chain inet fw4 forward_wan | grep Lab
+count() {
+ nft list chain inet fw4 "forward_$1" |
+  awk -v label="$2" 'index($0,label) {for(i=1;i<=NF;i++) if($i=="packets") print $(i+1)}'
+}
+ts=$(count tslab LabReceive)
+wan=$(count wan LabFallback)
+test -n "$ts" && test -n "$wan" || exit 1
+if [ "$stage" = before ]; then
+ echo "$ts $wan" >/tmp/before
+else
+ read -r old_ts old_wan </tmp/before
+ if [ "$expected" = tunnel ]; then
+   test "$ts" -gt "$old_ts"
+   test "$wan" = "$old_wan"
+ else
+   test "$ts" = "$old_ts"
+   test "$wan" -gt "$old_wan"
+ fi
+ echo "confirmed $expected ts=$old_ts->$ts wan=$old_wan->$wan"
+fi
 END
   } | both
 }
@@ -482,9 +521,9 @@ END
 }
 check_path() {
   echo "$1"
-  routes "$2"
+  routes "$2" before
   bash check.sh
-  routes "$2"
+  routes "$2" after
 }
 direct
 check_path "direct" tunnel
@@ -505,9 +544,9 @@ set passwall.lab.port=1080
 set passwall.@global[0].enabled=1
 set passwall.@global[0].node=lab
 set passwall.@global[0].dns_mode=$dns
-set passwall.@global[0].remote_dns=198.51.100.1
-set passwall.@global[0].dns_shunt=chinadns-ng
-set passwall.@global[0].use_default_dns=direct
+set passwall.@global[0].remote_dns=192.0.2.55
+set passwall.@global[0].dns_shunt=dnsmasq
+set passwall.@global[0].use_default_dns=remote
 set passwall.@global[0].tcp_proxy_mode=proxy
 set passwall.@global[0].udp_proxy_mode=disable
 set passwall.@global[0].chn_list=0
@@ -554,18 +593,20 @@ ip rule | grep -E 'lookup (52|999)'
 sha256sum /tmp/resolv.conf.d/resolv.conf.auto
 END
 apps() {
-  local from
+  local ns gw host query from
   from=$(wc -l </tmp/proxy.log)
-for ns in a b; do
- gw=10.61.10.1; test "$ns" = a || gw=10.62.20.1
- ip netns exec "$ns" busybox nslookup "unique$RANDOM.lab.example" "$gw" | grep -F 'Address: 198.18.1.1'
- ip netns exec "$ns" curl -fsS --max-time 6 http://198.18.1.1/ | grep -Fx TEST-HTTP-OK
-done
-  tail -n "+$((from + 1))" /tmp/proxy.log >new-proxy.log
-  grep -E '198.18.1.1|198.51.100.1' new-proxy.log | cut -c1-116
-  for ip in 203.0.113.2 198.51.100.2; do
-    grep -F "$ip" new-proxy.log | grep -F 198.18.1.1 >/dev/null
-    grep -F "$ip" new-proxy.log | grep -F 198.51.100.1 >/dev/null
+  for ns in a b; do
+    if [[ $ns == a ]]; then gw=10.61.10.1; host=203.0.113.2
+    else gw=10.62.20.1; host=198.51.100.2; fi
+    query=unique-$ns-$RANDOM.lab.example
+    ip netns exec "$ns" busybox nslookup "$query" "$gw" | grep -F 'Address: 198.18.1.1'
+    ip netns exec "$ns" curl -fsS --max-time 6 http://198.18.1.1/ | grep -Fx TEST-HTTP-OK
+    grep -F "$query" /tmp/dns.log
+    grep -F "$host:" /tmp/proxy.log | tail -5
+    # A proxy connection can be reused. Check a fresh DNS query at the peer too.
+    grep -F "$query from 192.0.2.55" /tmp/dns.log >/dev/null
+    grep -F "$host:" /tmp/proxy.log | grep -F 'connected to 192.0.2.55:53' >/dev/null
+    tail -n "+$((from + 1))" /tmp/proxy.log | grep -F "$host:" | grep -F 'connected to 198.18.1.1:80' >/dev/null
   done
 }
 apps
@@ -614,6 +655,7 @@ case "$(cat /sys/class/dmi/id/product_name)" in IsolatedLab-a|IsolatedLab-b) ;; 
 fw4 check >/tmp/fwr 2>&1 || { tail -6 /tmp/fwr; exit 1; }
 /etc/init.d/firewall reload >/tmp/fwreload 2>&1
 sleep 4
+nft list chain inet fw4 forward | awk '/jump forward_tslab/ {ts=NR} /jump upnp/ {up=NR} /jump handle_reject/ {reject=NR} END {exit !(ts && ts<up && up<reject)}'
 nft list chain inet fw4 forward |grep -E 'jump (forward_(lan|tslab|wan)|upnp|handle_reject)'
 ip -color=never rule |grep -E '(999|52|100)' || true
 END
@@ -701,5 +743,33 @@ qemu-img convert -O raw b-up.qcow2 readback.raw
 stat -c '%n %s' readback.raw
 gzip -1nc readback.raw | python3 -I "$repo/scripts/x86/check_gpt.py"
 echo "GPT primary + backup LBA 2170879 + EOF verified"
+sha256sum -c golden.sha256
+test -z "$(ip route show default)"
+
+cp old.fd vars.fd
+for n in a b; do
+  qemu-img create -f qcow2 -F qcow2 -b "$PWD/$n-old.qcow2" "$n-recovery.qcow2"
+done
+start recovery
+both <<'END'
+set -eu
+. /etc/openwrt_release
+case "$(cat /sys/class/dmi/id/product_name)" in
+ IsolatedLab-a)
+    test ! -d /sys/firmware/efi
+    test "$(cat /sys/block/sda/size)" = 958464
+    test "$DISTRIB_RELEASE" = 24.10.0
+    test "$(uci get network.wan.proto)" = pppoe ;;
+ IsolatedLab-b)
+    test -d /sys/firmware/efi
+    test "$(cat /sys/block/sda/size)" = 2170880
+    test "$DISTRIB_RELEASE" = 23.05.5
+    test "$(uci get network.lan.ifname)" = "bond-bond0 eth0" ;;
+ *) exit 1 ;;
+esac
+test "$(uci get luci.main.mediaurlbase)" = /luci-static/design
+echo "restored old system $DISTRIB_RELEASE"
+END
+cycle poweroff
 sha256sum -c golden.sha256
 test -z "$(ip route show default)"
