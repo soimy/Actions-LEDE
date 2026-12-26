@@ -257,22 +257,15 @@ echo '__SHA__  /tmp/upgrade.img.gz' | sha256sum -c -
 sysupgrade -T /tmp/upgrade.img.gz
 echo test-ok
 END
-guest a <<'END'
+# Neither disk is touched until both preflight checks pass.
+both <<'END'
 set -eu
-test "$(cat /sys/class/dmi/id/product_name)" = IsolatedLab-a
-test ! -d /sys/firmware/efi
-test "$(cat /sys/block/sda/size)" = 4194304
-test "$(tar -tzf /tmp/fixture.tgz)" = etc/config/network
-echo '__SHA__  /tmp/upgrade.img.gz' | sha256sum -c -
-sysupgrade -T /tmp/upgrade.img.gz
-(sync; sleep 2; sysupgrade -f /tmp/fixture.tgz /tmp/upgrade.img.gz) </dev/null >/dev/ttyS0 2>&1 &
-echo upgrade-start
-END
-guest b <<'END'
-set -eu
-test "$(cat /sys/class/dmi/id/product_name)" = IsolatedLab-b
-test -d /sys/firmware/efi
-test "$(cat /sys/block/sda/size)" = 2170880
+case "$(cat /sys/class/dmi/id/product_name)" in
+ IsolatedLab-a) test ! -d /sys/firmware/efi; sectors=4194304;;
+ IsolatedLab-b) test -d /sys/firmware/efi; sectors=2170880;;
+ *) exit 1;;
+esac
+test "$(cat /sys/block/sda/size)" = "$sectors"
 test "$(tar -tzf /tmp/fixture.tgz)" = etc/config/network
 echo '__SHA__  /tmp/upgrade.img.gz' | sha256sum -c -
 sysupgrade -T /tmp/upgrade.img.gz
@@ -327,75 +320,33 @@ ip route show | grep 10.6
 sleep 3
 renew
 login b
-
-both <<'END'
+# Drop the same LACP member at both ends, then require it to rejoin.
+for state in down up; do
+  ports=1
+  [[ $state == down ]] || ports=2
+  ip -n b link set eth7 "$state"
+  guest b <<EOF
 set -eu
-fp=
-for key in /etc/opkg/keys/*; do
- if [ "$(sha256sum "$key" | cut -d' ' -f1)" = __KEYSHA__ ]; then
-    fp=$(usign -F -p "$key")
- fi
+test "\$(cat /sys/class/dmi/id/product_name)" = IsolatedLab-b
+ip link set eth3 $state
+for i in \$(seq 1 40); do
+ grep -Fq 'Number of ports: $ports' /proc/net/bonding/bond-bond0 && break
+ sleep 1
 done
-test -n "$fp"
-set -eu
-case "$(cat /sys/class/dmi/id/product_name)" in IsolatedLab-a|IsolatedLab-b) ;; *) exit 1;; esac
-test -z "$(grep -E '^[[:blank:]]*src' /etc/opkg/distfeeds.conf || true)"
-test "$(grep -hE '^[[:blank:]]*src' /etc/opkg/*.conf /etc/opkg.conf)" = "src/gz istore_compat https://istore.istoreos.com/repo/all/compat"
-grep -x 'option check_signature' /etc/opkg.conf
-test "$(usign -F -p /etc/opkg/keys/$fp)" = "$fp"
-echo "empty distfeeds, istore_compat only, signing key $fp"
-kern=$(opkg status kernel | sed -n 's/^Version: //p')
-echo "$kern"
-test -n "$kern"
-for k in kmod-bonding kmod-wireguard kmod-tun kmod-mlx5-core kmod-ixgbe; do
- opkg status "$k" | grep -F "kernel (= $kern)" >/dev/null && echo "$k exact match" || exit 1
+grep -F 'Number of ports: $ports' /proc/net/bonding/bond-bond0
+EOF
+  for _ in {1..40}; do
+    ip netns exec b grep -Fq "Number of ports: $ports" /proc/net/bonding/lag && break
+    sleep 1
+  done
+  ip netns exec b grep -F "Number of ports: $ports" /proc/net/bonding/lag
+  ip netns exec b curl -fsS --max-time 8 http://198.18.1.1/ | grep -x TEST-HTTP-OK
 done
 
-base=http://198.51.100.1/ci/packages
-cd "$(mktemp -d)"
-mkdir wrongkeys
-for k in /etc/opkg/keys/*; do
- if [ "$k" != /etc/opkg/keys/$fp ]; then cp "$k" wrongkeys/; break; fi
-done
-test -n "$(ls wrongkeys)"
-cp /etc/opkg.conf fixture.conf
-echo "src/gz fixture $base" >>fixture.conf
-mount -o bind /dev/null /etc/opkg/compatfeeds.conf
-trap 'umount /etc/opkg/compatfeeds.conf' EXIT
-test -z "$(grep -h '^src' /etc/opkg/*.conf || true)"
-mount -o bind "$PWD/wrongkeys" /etc/opkg/keys
-trap 'umount /etc/opkg/keys; umount /etc/opkg/compatfeeds.conf' EXIT
-test ! -e /etc/opkg/keys/$fp
-opkg -f "$PWD/fixture.conf" update >bad.log 2>&1 || true
-grep 'Signature check failed' bad.log
-test ! -s /var/opkg-lists/fixture
-umount /etc/opkg/keys
-trap 'umount /etc/opkg/compatfeeds.conf' EXIT
-opkg -f "$PWD/fixture.conf" update >good.log 2>&1 || { tail -8 good.log; exit 1; }
-grep 'Signature check passed' good.log
-gzip -dc /var/opkg-lists/fixture >Packages
-echo '__INDEX__  Packages' | sha256sum -c -
-grep -c '^Package:' Packages
-opkg list-installed |wc -l
-
-# The earlier control build has no uninstalled kmod. The current candidate must.
-if [ "__RUN__" != 51899627694 ]; then
- for pkg in iperf3 libiperf3 kmod-dummy; do
-   test -z "$(opkg list-installed "$pkg")"
-   grep -Fx "Package: $pkg" Packages
- done
- opkg -f "$PWD/fixture.conf" install iperf3 kmod-dummy >install.log 2>&1 || { tail -12 install.log; exit 1; }
- for pkg in iperf3 libiperf3 kmod-dummy; do
-   grep -F "Downloading $base/${pkg}_" install.log
-   opkg list-installed "$pkg" | grep "^$pkg - "
- done
- opkg status kmod-dummy | grep -F "kernel (= $kern)"
- modprobe dummy
- lsmod | grep '^dummy '
- iperf3 --version | head -1
-fi
-END
-
+repository() {
+  { echo "stage=$1"; cat "$lab/opkg.sh"; } | both
+}
+repository upgrade
 # A netifd reload can restart dnsmasq asynchronously. Measure convergence
 # before starting the steady-state tests. Never retry a failed traffic sample.
 ready() {
@@ -689,7 +640,7 @@ nft 'add chain inet lab_derp in { type filter hook input priority -10; policy ac
 nft add rule inet lab_derp out udp dport 41641 counter drop
 nft add rule inet lab_derp in udp dport 41641 counter drop
 sleep 8
-/usr/sbin/tailscale ping --until-direct=false --c=3 --timeout=2s 100.64.0.2 | tail -3
+/usr/sbin/tailscale ping --until-direct=false --c=3 --timeout=2s 100.64.0.2 | grep -F 'via DERP(headscale)'
 nft list table inet lab_derp | grep 'counter'
 END
 check_path "DERP" tunnel
@@ -702,29 +653,9 @@ cycle reboot
 geometry
 renew
 login b
+repository reboot
 both <<'END'
 set -eu
-fp=
-for key in /etc/opkg/keys/*; do
- if [ "$(sha256sum "$key" | cut -d' ' -f1)" = __KEYSHA__ ]; then
-    fp=$(usign -F -p "$key")
- fi
-done
-test -n "$fp"
-set -eu
-case "$(cat /sys/class/dmi/id/product_name)" in IsolatedLab-a|IsolatedLab-b) ;; *) exit 1;; esac
-test -z "$(grep -E '^[[:blank:]]*src' /etc/opkg/distfeeds.conf || true)"
-test "$(grep -hE '^[[:blank:]]*src' /etc/opkg/*.conf /etc/opkg.conf)" = "src/gz istore_compat https://istore.istoreos.com/repo/all/compat"
-grep -x 'option check_signature' /etc/opkg.conf
-test "$(usign -F -p /etc/opkg/keys/$fp)" = "$fp"
-echo "empty distfeeds, istore_compat only, signing key $fp"
-kern=$(opkg status kernel | sed -n 's/^Version: //p')
-echo "$kern"
-test -n "$kern"
-for k in kmod-bonding kmod-wireguard kmod-tun kmod-mlx5-core kmod-ixgbe; do
- opkg status "$k" | grep -F "kernel (= $kern)" >/dev/null && echo "$k exact match" || exit 1
-done
-
 uname -r
 uci get luci.main.mediaurlbase
 ip -color=never -4 route show default
@@ -737,12 +668,6 @@ ip -color=never rule |grep -E '(999|5270)'
 sha256sum /tmp/resolv.conf.d/resolv.conf.auto
 test -z "$(pidof zerotier-one || true)"
 df -m /overlay|tail -1
-if [ "__RUN__" != 51899627694 ]; then
- opkg status kmod-dummy | grep -F "kernel (= $kern)"
- lsmod | grep '^dummy '
- iperf3 --version | head -1
- opkg list-installed libiperf3 | grep '^libiperf3 - '
-fi
 END
 apps
 direct
