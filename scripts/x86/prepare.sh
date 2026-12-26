@@ -49,6 +49,6 @@ for setting in 'BINUTILS_VERSION="2.43.1"' 'VERSION_REPO=""' GRUB_IMAGES=y GRUB_
     PACKAGE_luci-app-passwall_Nftables_Transparent_Proxy=y; do
     grep -Fx "CONFIG_$setting" .config || { echo "Missing $setting" >&2; exit 1; }
 done
-if grep -E '^CONFIG_(USE_APK|PER_FEED_REPO|PACKAGE_luci-app-passwall_Iptables_Transparent_Proxy)=y' .config; then
+if grep -E '^CONFIG_(USE_APK|PER_FEED_REPO|PACKAGE_luci-theme-design|PACKAGE_luci-app-passwall_Iptables_Transparent_Proxy)=y' .config; then
     exit 1
 fi

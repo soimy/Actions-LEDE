@@ -67,6 +67,9 @@ CONFIG_PACKAGE_kmod-usb-hid=y
 
 
 #themes
+# The Lua Design header calls dispatcher.node() before __entries exists.
+# CONFIG_PACKAGE_luci-app-design-config is not set
+# CONFIG_PACKAGE_luci-theme-design is not set
 CONFIG_PACKAGE_luci-theme-argon=y
 
 #istore (应用商店) — 源: linkease/istore（scripts/feeds-extra.sh 注入）
