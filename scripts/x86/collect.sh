@@ -9,9 +9,15 @@ make json_overview_image_info
 for option in VIRTIO_NET VIRTIO_BLK SCSI_VIRTIO SATA_AHCI; do
     grep -x "CONFIG_$option=y" build_dir/target-*/linux-x86_64/linux-*/.config
 done
-for feed in build_dir/target-*/root-x86/etc/opkg/distfeeds.conf; do
-    [[ -f $feed ]] && ! grep -qE '^[[:space:]]*src' "$feed" || exit 1
+for root in build_dir/target-*/root-x86; do
+    for dir in "$root" "$root/etc" "$root/etc/config"; do
+        [[ $(stat -c %a "$dir") == 755 ]] || { echo "Bad permissions: $dir" >&2; exit 1; }
+    done
+    [[ -f $root/etc/opkg/distfeeds.conf ]] && ! grep -qE '^[[:space:]]*src' "$root/etc/opkg/distfeeds.conf" || exit 1
+    grep -qx 'option check_signature' "$root/etc/opkg.conf"
+    cmp key-build.pub "$root/etc/opkg/keys/$(staging_dir/host/bin/usign -F -p key-build.pub)"
 done
+python3 "$(dirname "$0")/check_gpt.py" "$out"/*-squashfs-combined-efi.img.gz
 for pkg in kmod-mlx5-core kmod-ixgbe kmod-bonding proto-bonding kmod-tun kmod-wireguard \
     wireguard-tools ppp-mod-pppoe firewall4 dnsmasq-full miniupnpd-nftables smartdns \
     luci-app-passwall xray-core hysteria zerotier tailscale sing-box uhttpd-mod-ubus dropbear; do

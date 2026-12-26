@@ -21,12 +21,23 @@ fi
 ./scripts/feeds install -a
 mkdir -p files
 cp -a "$repo/files/." files/
+# A private checkout can otherwise make / inaccessible to the ubus user.
+chmod 0755 files files/etc files/etc/config
 bash -e "$repo/scripts/init-settings.sh"
 # Preserve opkg verification and require initial password setup on the console.
 sed -i '/check_signature/d; /\/etc\/shadow/d' package/lean/default-settings/files/zzz-default-settings
 sed -i 's/^root::/root:!:/' package/base-files/files/etc/shadow
 grep -q '^root:!:' package/base-files/files/etc/shadow
 cp "$repo/configs/packages-x86.txt" .config
+
+# ptgen needs the disk size to write the second GPT. Keep the GRUB stub.
+sed -i 's/${GUID:+-g} /${GUID:+-g -d 1060m} /' scripts/gen_image_generic.sh
+sed -i '/gen_image_generic.sh/s/,GUID=/,KERNELPARTTYPE=ef GUID=/' target/linux/x86/image/Makefile
+# grub-efi.cfg uses "search -l kernel" to locate the FAT partition.
+sed -i 's/part_gpt reboot serial test efi_gop/part_gpt reboot search search_label serial test efi_gop/' package/boot/grub2/Makefile
+grep -Fq 'GUID:+-g -d 1060m' scripts/gen_image_generic.sh
+grep -Fq 'KERNELPARTTYPE=ef GUID=' target/linux/x86/image/Makefile
+grep -Fq 'search search_label serial test efi_gop' package/boot/grub2/Makefile
 
 # Ubuntu 24.04 host binutils and fakeroot must agree on the LFS flags.
 if ! grep -q '^HOST_CFLAGS:=-O2 -U_FORTIFY_SOURCE' rules.mk; then
